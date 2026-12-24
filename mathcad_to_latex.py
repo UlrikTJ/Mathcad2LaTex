@@ -1761,16 +1761,12 @@ def refine_latex(latex_expression):
     if not latex_expression or not isinstance(latex_expression, str):
         return latex_expression
     
-    # Initialize refinement flag - will be set to True if any changes are made
-    refinements_made = False
     refined_expression = latex_expression
     
     # 1. Improve fractions - convert simple divisions to proper \frac commands
     pattern = r'(\w+|\([^)]+\)) *\/ *(\w+|\([^)]+\))'
     if re.search(pattern, refined_expression):
         def replace_with_frac(match):
-            nonlocal refinements_made
-            refinements_made = True
             numerator = match.group(1)
             denominator = match.group(2)
             return f"\\frac{{{numerator}}}{{{denominator}}}"
@@ -1780,24 +1776,19 @@ def refine_latex(latex_expression):
     # 2. Improve spacing around operators
     operators = ['+', '-', '=', r'\times', r'\cdot', '<', '>', r'\leq', r'\geq', r'\neq']
     for op in operators:
-        # Escape any regex special characters in the operator
-        escaped_op = op
-        if op in ['+', '-', '*', '.', '(', ')', '[', ']', '{', '}', '\\']:
-            escaped_op = '\\' + op
-            
+        # Commands must end here, so that \cdot doesn't match the start of \cdots
+        end = r'(?![a-zA-Z])' if op.startswith('\\') else ''
         # Add proper spacing around operators but not within commands
-        pattern = f'([^\\\\]){escaped_op}([^\\s])'
+        pattern = r'(?<=[^\\\s]) ?' + re.escape(op) + end + r'(?=\S)'
         if re.search(pattern, refined_expression):
-            refinements_made = True
-            refined_expression = re.sub(pattern, f'\\1 {op} \\2', refined_expression)
+            # A function, because backslashes in a replacement string are escapes
+            refined_expression = re.sub(pattern, lambda match: f' {op} ', refined_expression)
     
     # 3. Improve superscripts and subscripts with proper command
     # Convert x^2 to x^{2} for better clarity when expression is complex
     superscript_pattern = r'(\w+)\^(\w)'
     if re.search(superscript_pattern, refined_expression):
         def replace_with_proper_superscript(match):
-            nonlocal refinements_made
-            refinements_made = True
             base = match.group(1)
             exponent = match.group(2)
             return f"{base}^{{{exponent}}}"
@@ -1808,8 +1799,6 @@ def refine_latex(latex_expression):
     parentheses_pattern = r'\(([^()]*\\frac{[^{}]*}{[^{}]*}[^()]*)\)'
     if re.search(parentheses_pattern, refined_expression):
         def replace_with_left_right(match):
-            nonlocal refinements_made
-            refinements_made = True
             content = match.group(1)
             return f"\\left({content}\\right)"
         
@@ -1823,22 +1812,19 @@ def refine_latex(latex_expression):
         # Look for function names without \ prefix
         pattern = r'(?<![\\a-zA-Z])' + func + r'(?![a-zA-Z])'
         if re.search(pattern, refined_expression):
-            refinements_made = True
             refined_expression = re.sub(pattern, f'\\\\{func}', refined_expression)
     
     # 6. Improve display of integrals, sums, and products
     # Add display style to make them larger in inline mode
     for cmd in [r'\int', r'\sum', r'\prod']:
-        pattern = f'{cmd}((_{{[^}}]*}}\^{{[^}}]*}}))'
+        pattern = re.escape(cmd) + r'(?=_{[^}]*}\^{[^}]*})'
         if re.search(pattern, refined_expression):
-            refinements_made = True
-            refined_expression = re.sub(pattern, f'\\\\displaystyle{cmd}\\1', refined_expression)
+            refined_expression = re.sub(pattern, lambda match: r'\displaystyle' + cmd, refined_expression)
     
     # 7. Add \mathrm to units
     units_pattern = r'([0-9]+) *([a-zA-Z]+)'
     if re.search(units_pattern, refined_expression):
         def process_units(match):
-            nonlocal refinements_made
             number = match.group(1)
             unit = match.group(2)
             
@@ -1846,14 +1832,9 @@ def refine_latex(latex_expression):
             if unit in ['x', 'y', 'z', 'i', 'j', 'k', 't', 'n', 'a', 'b', 'c'] or '\\' in unit:
                 return match.group(0)
             
-            refinements_made = True
             return f"{number}\\,\\mathrm{{{unit}}}"
             
         refined_expression = re.sub(units_pattern, process_units, refined_expression)
-    
-    # 8. Add comment if no refinements were made
-    if not refinements_made:
-        refined_expression += "  % No further refinements available"
     
     return refined_expression
 
